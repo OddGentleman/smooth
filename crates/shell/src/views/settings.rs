@@ -1,12 +1,10 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
 use super::welcome::mark;
-use crate::chat::Do;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
-use smooth_core::gemini;
 use smooth_core::i18n::{plural, tr};
 use smooth_core::release::Version;
 use smooth_core::usage::seats;
@@ -19,6 +17,9 @@ const NAV: f32 = 216.0;
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
 
+#[path = "gemini_settings.rs"]
+mod assistant;
+
 fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
@@ -26,9 +27,9 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
+        Page::Gemini => (g::TALK, "Gemini"),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
-        Page::Gemini => (g::TALK, "Gemini"),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
@@ -191,11 +192,11 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
+        Island::Gemini => "Gemini",
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
-        Island::Gemini => "Gemini",
     }
 }
 
@@ -268,15 +269,11 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
-                l.switch(
-                    island_name(i),
-                    "",
-                    on,
-                    match i {
-                        Island::Gemini => gemini_island(on),
-                        _ => Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })),
-                    },
-                );
+                if i == Island::Gemini {
+                    l.switch(island_name(i), "", on, assistant::island(on));
+                    continue;
+                }
+                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
@@ -357,7 +354,7 @@ fn rows(l: &mut List, p: Page) {
                 cfg.general.clips_key,
                 |c| c.general.clips_key ^= true,
             );
-            l.toggle("Win+C", tr("Opens Gemini, and so does the Copilot key"), cfg.gemini.shortcut, |c| c.gemini.shortcut ^= true);
+            assistant::shortcuts(l);
             l.section(tr("All shortcuts"));
             for (k, t) in [
                 ("Win", tr("Start and search")),
@@ -367,8 +364,6 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + N", tr("Notifications")),
                 ("Win + B", tr("Apps in the background")),
                 ("Win + V", tr("What you copied")),
-                ("Win + C", "Gemini"),
-                ("Ctrl + M", tr("Talk to Gemini")),
                 ("Win + Ctrl + V", tr("Sound")),
                 ("Alt + Tab", tr("Switch windows")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
@@ -383,24 +378,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
         }
-        Page::Gemini => {
-            l.section(tr("Access"));
-            if st.chat.key {
-                l.button(tr("API key"), tr("Stored encrypted on this PC"), tr("Remove"), Act::Gemini(Do::ForgetKey));
-            } else {
-                l.field(tr("API key"), tr("Stored encrypted on this PC"), Field::GeminiKey, tr("Paste the key here"));
-                l.button(tr("Get a key"), tr("Free, from Google AI Studio"), tr("Open"), Act::Url(gemini::KEYS.into()));
-            }
-            l.field(tr("Model"), tr("Empty for the newest fast one"), Field::GeminiModel, gemini::MODEL);
-            l.section(tr("Behaviour"));
-            let on = cfg.bar.order.contains(&Island::Gemini);
-            l.switch(tr("Show this island"), "", on, gemini_island(on));
-            l.toggle("Win+C", tr("Opens Gemini, and so does the Copilot key"), cfg.gemini.shortcut, |c| c.gemini.shortcut ^= true);
-            l.toggle(tr("Stay open next to other windows"), "", cfg.gemini.stay, |c| c.gemini.stay ^= true);
-            l.toggle(tr("Read answers aloud"), tr("When the question was spoken"), cfg.gemini.speak, |c| c.gemini.speak ^= true);
-            l.section(tr("Privacy"));
-            l.note(tr(GEMINI_NOTE));
-        }
+        Page::Gemini => assistant::rows(l),
         Page::Ai => {
             l.section(tr("Where the numbers come from"));
             match st.found.t3 {
@@ -496,8 +474,8 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Login codes are forgotten when Smooth closes, unless you pin one. Notifications are only read while the home panel, the pill or login codes need them."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
+            l.note(tr(assistant::NOTE));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
-            l.note(tr(GEMINI_NOTE));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
@@ -518,13 +496,6 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
     }
-}
-
-/// What everybody should know before they ask it something.
-const GEMINI_NOTE: &str = "What you ask Gemini, and your voice while you talk to it, goes to Google. With a free key Google may use it to improve its products, so keep passwords and customer data out of it. The conversation is forgotten when Smooth closes.";
-
-fn gemini_island(on: bool) -> Act {
-    Act::Set(Rc::new(move |c| c.bar.show_gemini(!on)))
 }
 
 /// Limits from anywhere, in the format of `usage::own`.

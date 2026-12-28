@@ -22,6 +22,10 @@ impl Drop for Handle {
     }
 }
 
+#[path = "gemini_post.rs"]
+mod gemini_post;
+pub use gemini_post::post;
+
 const LIMIT: usize = 8 << 20;
 
 pub fn get(url: &str) -> Result<String> {
@@ -35,18 +39,8 @@ fn status(code: u32) -> HRESULT {
     HRESULT(0x8019_0000u32 as i32 | code as i32)
 }
 
-/// A request that has been answered. What it stands on is closed after it, so the order matters.
-struct Answer {
-    request: Handle,
-    _connection: Handle,
-    _session: Handle,
-    code: u32,
-}
-/// Seconds for finding, reaching, sending to and hearing from a server.
-type Waits = [i32; 4];
-
-/// With a body it is a POST, which goes nowhere but to this address.
-fn ask(url: &str, headers: &[(&str, &str)], body: Option<&[u8]>, waits: Waits) -> Result<Answer> {
+/// Not more than about `limit` bytes. `so_far` hears how many there are.
+pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         // A length of 0 tells WinHTTP to look for a terminating NUL, which wide does not have.
@@ -65,40 +59,22 @@ fn ask(url: &str, headers: &[(&str, &str)], body: Option<&[u8]>, waits: Waits) -
         let path = HSTRING::from_wide(&request_path(&wide[after..]));
         let agent = HSTRING::from(concat!("Smooth/", env!("CARGO_PKG_VERSION")));
         let s = Handle::new(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
-        let [find, reach, send, hear] = waits.map(|s| s * 1000);
-        WinHttpSetTimeouts(s.0, find, reach, send, hear)?;
+        WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
         // No compression: with it, reading fails on some machines, and the documents are small.
         let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
-        let r = Handle::new(WinHttpOpenRequest(c.0, if body.is_some() { w!("POST") } else { w!("GET") }, &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-        if body.is_some() {
-            // What is sent along is meant for this server only.
-            WinHttpSetOption(Some(r.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()))?;
-        }
-        for (k, v) in headers {
-            let line: Vec<u16> = format!("{k}: {v}\r\n").encode_utf16().collect();
-            WinHttpAddRequestHeaders(r.0, &line, WINHTTP_ADDREQ_FLAG_ADD)?;
-        }
-        let n = body.map_or(0, |b| b.len() as u32);
-        WinHttpSendRequest(r.0, None, body.map(|b| b.as_ptr() as _), n, n, 0)?;
+        let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
+        WinHttpSendRequest(r.0, None, None, 0, 0, 0)?;
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;
-        Ok(Answer { request: r, _connection: c, _session: s, code })
-    }
-}
-
-/// Not more than about `limit` bytes. `so_far` hears how many there are.
-pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
-    let a = ask(url, &[], None, [5, 5, 5, 10])?;
-    if a.code != 200 {
-        return Err(Error::new(status(a.code), format!("HTTP {}", a.code)));
-    }
-    unsafe {
+        if code != 200 {
+            return Err(Error::new(status(code), format!("HTTP {code}")));
+        }
         let mut out = vec![];
         let mut b = [0u8; 16384];
         loop {
             let mut n = 0;
-            WinHttpReadData(a.request.0, b.as_mut_ptr() as _, b.len() as u32, &mut n)?;
+            WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n)?;
             if n == 0 || out.len() > limit {
                 break;
             }
@@ -107,34 +83,6 @@ pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<V
         }
         Ok(out)
     }
-}
-
-/// Send something and hear the answer while it is being made; `hear` returns whether it wants more.
-/// The status, and what came with it when that is not 200.
-pub fn post(url: &str, headers: &[(&str, &str)], body: &[u8], mut hear: impl FnMut(&[u8]) -> bool) -> Result<(u32, Vec<u8>)> {
-    let a = ask(url, headers, Some(body), [5, 10, 60, 120])?;
-    let mut wrong = vec![];
-    unsafe {
-        let mut b = [0u8; 16384];
-        loop {
-            // Reading waits until the buffer is full; this only until there is something.
-            let mut n = 0;
-            WinHttpQueryDataAvailable(a.request.0, &mut n)?;
-            let want = n.min(b.len() as u32);
-            if want == 0 {
-                break;
-            }
-            WinHttpReadData(a.request.0, b.as_mut_ptr() as _, want, &mut n)?;
-            let got = &b[..n as usize];
-            if a.code != 200 {
-                wrong.extend_from_slice(got);
-            }
-            if n == 0 || wrong.len() > 1 << 16 || a.code == 200 && !hear(got) {
-                break;
-            }
-        }
-    }
-    Ok((a.code, wrong))
 }
 
 /// What follows the host in a URL, as the path of a request: `:port` is dropped, a missing path
@@ -175,6 +123,5 @@ mod tests {
     fn only_https_is_fetched() {
         assert!(fetch("http://example.com/a", 10, |_| {}).is_err());
         assert!(fetch("", 10, |_| {}).is_err());
-        assert!(post("http://example.com/a", &[("k", "v")], b"x", |_| true).is_err());
     }
 }

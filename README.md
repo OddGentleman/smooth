@@ -8,7 +8,7 @@
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.7, early.** It runs, and it is careful with your taskbar, but it is young, so expect
+> **State: 0.6, early.** It runs, and it is careful with your taskbar, but it is young, so expect
 > rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
 <p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
@@ -59,10 +59,6 @@ this pace. The numbers come from what other programs keep on your computer: [T3 
 **Agents.** If you let several of them work in T3 Code, the pill can tell you when one is done, has a question or needs your
 permission, and a click opens that thread. Off until you switch it on under *Notifications*.
 
-**Gemini** has an island left of the pill and a chat of its own, without a browser or another app. Write or talk, and it reads the
-answer aloud when you spoke. Code comes in boxes with a button to copy it. The chat stays open next to your other windows, unless you
-unpin it. Paste a key from [Google AI Studio](https://aistudio.google.com/apikey) under *Settings → Gemini*, and the island appears.
-
 **Quick settings** hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
 mode, colour picker, night light, and the icons other programs keep in the notification area.
 
@@ -82,7 +78,6 @@ or another language is [a small change](CONTRIBUTING.md#languages).
 | <kbd>Win</kbd>+<kbd>A</kbd> | quick settings |
 | <kbd>Win</kbd>+<kbd>N</kbd> | notifications in the home panel |
 | <kbd>Win</kbd>+<kbd>Ctrl</kbd>+<kbd>V</kbd> | volume of each app, and where the sound goes |
-| <kbd>Win</kbd>+<kbd>C</kbd> or the Copilot key | Gemini, once it has a key; <kbd>Ctrl</kbd>+<kbd>M</kbd> in the chat to talk, <kbd>Esc</kbd> to stop or close |
 | <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
 | <kbd>Win</kbd>+<kbd>V</kbd> | what you copied; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> copies it without pasting, <kbd>Ctrl</kbd>+<kbd>P</kbd> keeps it, <kbd>Ctrl</kbd>+<kbd>Tab</kbd> shows only pictures, texts or files |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
@@ -166,7 +161,6 @@ else talks to the network only once you switch it on:
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
-| Gemini | the conversation, your voice while you talk to it, the time and your language, to [Google](https://ai.google.dev/gemini-api/terms), once you enter a key. With a free key Google may use it to improve its products |
 
 Login codes are found by looking at notifications on your computer, stay there, and are never written to the disk unless you
 pin one. The clipboard list, pictures included, is a folder on your computer and nothing else. It can be switched off, and

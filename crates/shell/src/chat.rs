@@ -3,6 +3,7 @@ use crate::app::{file, App};
 use crate::jobs::{Link, Msg};
 use crate::state::*;
 use crate::views::topic;
+use smooth_core::config::{Config, Island};
 use smooth_core::date::{clock, minutes, Date};
 use smooth_core::edit::TextBox;
 use smooth_core::gemini::{self, Block, Ear, Heard, Stream, Trouble, Who};
@@ -14,6 +15,13 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+
+impl Field {
+    /// Shown as dots, and never copied out.
+    pub fn secret(self) -> bool {
+        matches!(self, Field::WifiPassword | Field::GeminiKey)
+    }
+}
 
 /// How many messages are kept. Older ones are of no use to anybody, and measuring them takes time.
 const MOST: usize = 200;
@@ -460,6 +468,13 @@ impl App {
         self.dirty |= topic::GEMINI | topic::VIEW;
         if self.panel() == Some(&What::Gemini) {
             self.set_field(Some(Field::Gemini));
+        }
+    }
+    /// Its shortcut depends on more than one setting.
+    pub fn take_gemini_key(&mut self, was: &Config) {
+        let wanted = |c: &Config| (c.gemini.shortcut, c.bar.order.contains(&Island::Gemini));
+        if wanted(was) != wanted(&self.st.cfg) {
+            self.take_keys();
         }
     }
     /// The shortcut: open it, bring the keyboard to it, or close it.

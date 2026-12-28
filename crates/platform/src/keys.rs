@@ -44,9 +44,9 @@ pub static WIN_ONLY: AtomicBool = AtomicBool::new(false);
 pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
+pub static GEMINI: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
-pub static GEMINI: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -59,13 +59,12 @@ pub fn since_snip() -> Option<u64> {
     (t != 0).then(|| unsafe { GetTickCount64() }.saturating_sub(t) / 1000)
 }
 
-/// F23, which no keyboard has but as this key.
-const COPILOT: u16 = VK_F23.0;
-
 /// What to do with one key event. No system calls, so it can be tested.
 #[derive(Debug)]
 struct Machine {
     win: bool,
+    /// Whether the assistant has its shortcuts.
+    gemini: bool,
     /// By a finger, not by a program.
     by_hand: bool,
     /// Windows itself has seen a Win key held during this press.
@@ -91,6 +90,7 @@ impl Default for Machine {
     fn default() -> Self {
         Self {
             win: false,
+            gemini: false,
             by_hand: false,
             win_async: false,
             win_at: 0,
@@ -113,13 +113,13 @@ struct Verdict {
     mask: bool,
     key: Option<Key>,
 }
+#[derive(Default)]
 struct On {
     win_only: bool,
     win: bool,
     alt_tab: bool,
     volume: bool,
     clips: bool,
-    gemini: bool,
     notes: bool,
     switching: bool,
     /// Windows refuses the keys we would slip in. Some games see to that, even while they are minimised. Then the only
@@ -280,9 +280,9 @@ impl Machine {
             if !self.alt && !ctrl {
                 let k = match vk {
                     0x56 if on.clips && !self.shift => Some(Key::Clips),
-                    0x43 if on.gemini && !self.shift => Some(Key::Gemini),
-                    // The Copilot key presses Win and Shift by itself.
-                    COPILOT if on.gemini && self.shift => Some(Key::Gemini),
+                    0x43 if self.gemini && !self.shift => Some(Key::Gemini),
+                    // The Copilot key presses Win and Shift by itself, and then F23, which no other key does.
+                    0x86 if self.gemini && self.shift => Some(Key::Gemini),
                     _ if !on.win => None,
                     0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
                     0x41 if !self.shift => Some(Key::Quick),
@@ -361,7 +361,6 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     alt_tab: ALT_TAB.load(Relaxed),
                     volume: VOLUME.load(Relaxed),
                     clips: CLIPS.load(Relaxed),
-                    gemini: GEMINI.load(Relaxed),
                     notes: NOTES.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
                     // Tried out before it matters: once Windows has seen Win it is too late.
@@ -381,6 +380,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                             p(Key::SwitchDone);
                         }
                     }
+                    m.gemini = GEMINI.load(Relaxed);
                     let v = m.step(k.vkCode as u16, down, &on, k.time, injected);
                     if v.key == Some(Key::Native(VK_S.0, true)) {
                         SNIP.store(GetTickCount64(), Relaxed);
@@ -445,9 +445,12 @@ pub fn stop() {
 }
 
 #[cfg(test)]
+#[path = "gemini_keys.rs"]
+mod gemini_keys;
+#[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, gemini: true, notes: true, switching: false, deaf: false };
+    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, switching: false, deaf: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -470,11 +473,11 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, gemini: false, notes: false, switching: false, deaf: false };
+        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
-            for key in [VK_A.0, VK_S.0, VK_V.0, VK_C.0, VK_E.0, VK_1.0] {
+            for key in [VK_A.0, VK_S.0, VK_V.0, VK_E.0, VK_1.0] {
                 let chord = [(win, true), (key, true), (key, false), (win, false)];
                 assert!(run(&mut Machine::default(), &on, &chord).iter().all(|v| *v == Verdict::default()));
             }
@@ -484,7 +487,7 @@ mod tests {
     }
     #[test]
     fn when_windows_takes_no_keys_from_us() {
-        for on in [On { deaf: true, ..ALL }, On { deaf: true, win_only: true, win: false, clips: false, gemini: false, notes: false, ..ALL }] {
+        for on in [On { deaf: true, ..ALL }, On { deaf: true, win_only: true, win: false, clips: false, notes: false, ..ALL }] {
             // On its own: Windows hears nothing of it, so it cannot open its Start either.
             let v = run(&mut Machine::default(), &on, &[(LWIN, true), (LWIN, true), (LWIN, false)]);
             assert!(v.iter().all(|v| v.swallow));
@@ -519,7 +522,7 @@ mod tests {
     #[test]
     fn game_switcher_works_with_or_without_start() {
         for win_only in [false, true] {
-            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, gemini: false, notes: false, switching: false, deaf: false };
+            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, switching: false, deaf: false };
             let mut m = Machine::default();
             let start = run(&mut m, &on, &[(ALT, true), (TAB, true)]);
             assert_eq!(start[1], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });
@@ -565,30 +568,6 @@ mod tests {
         // Nothing else is touched when only this is on.
         let v = run(&mut Machine::default(), &On { win: false, ..ALL }, &[(LWIN, true), (0x33, true), (0x33, false), (LWIN, false)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
-    }
-    #[test]
-    fn the_assistant() {
-        const C: u16 = VK_C.0;
-        const SHIFT: u16 = VK_LSHIFT.0;
-        let press = [(LWIN, true), (C, true), (C, true), (C, false), (LWIN, false)];
-        // A keyboard sends all of this for the one key.
-        let copilot = [(LWIN, true), (SHIFT, true), (COPILOT, true), (COPILOT, true), (COPILOT, false), (SHIFT, false), (LWIN, false)];
-        // With and without the Windows key itself; Start stays closed afterwards.
-        for on in [ALL, On { win: false, ..ALL }] {
-            for (keys, at) in [(&press[..], 1), (&copilot[..], 2)] {
-                let v = run(&mut Machine::default(), &on, keys);
-                assert_eq!(v[at], Verdict { swallow: true, mask: true, key: Some(Key::Gemini) });
-                assert_eq!((v[at + 1].key, v[at + 1].swallow, v[at + 2].swallow), (None, true, true));
-                assert_eq!(*v.last().unwrap(), Verdict { swallow: false, mask: true, key: None });
-            }
-        }
-        for keys in [&press[..], &copilot[..], &[(C, true), (C, false)], &[(LWIN, true), (SHIFT, true), (C, true), (C, false)]] {
-            assert!(run(&mut Machine::default(), &On { gemini: false, ..ALL }, keys).iter().all(|v| *v == Verdict::default()));
-        }
-        // Win+Shift+C, Ctrl+C and a lone F23 are somebody else's.
-        for keys in [&[(LWIN, true), (SHIFT, true), (C, true), (C, false)][..], &[(VK_LCONTROL.0, true), (C, true), (C, false)], &[(COPILOT, true), (COPILOT, false)]] {
-            assert!(run(&mut Machine::default(), &ALL, keys).iter().all(|v| *v == Verdict::default()));
-        }
     }
     #[test]
     fn sound_shortcut() {
@@ -768,7 +747,7 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, alt_tab: false, volume: false, clips: false, gemini: false, notes: false, ..ALL };
+        let off = On { win: false, alt_tab: false, volume: false, clips: false, notes: false, ..ALL };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
     }

@@ -107,6 +107,10 @@ pub enum Field {
     Search,
     Todo,
     Agenda,
+    /// What to ask the assistant.
+    Gemini,
+    GeminiKey,
+    GeminiModel,
     Timer,
     WifiPassword,
     Town,
@@ -119,16 +123,6 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
-    /// What to ask the assistant.
-    Gemini,
-    GeminiKey,
-    GeminiModel,
-}
-impl Field {
-    /// Shown as dots, and never copied out.
-    pub fn secret(self) -> bool {
-        matches!(self, Field::WifiPassword | Field::GeminiKey)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -432,6 +426,7 @@ pub struct State {
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
+    pub chat: crate::chat::Chat,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -448,7 +443,6 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
-    pub chat: crate::chat::Chat,
 }
 
 impl State {
@@ -516,6 +510,7 @@ impl State {
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
+            chat: Default::default(),
             drafts: Default::default(),
             field: None,
             results: vec![],
@@ -529,7 +524,6 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
-            chat: Default::default(),
         }
     }
     pub fn today(&self) -> Date {

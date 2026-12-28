@@ -9,6 +9,6 @@ license.workspace = true
 
 [dependencies]
 smooth-core.workspace = true
-windows.workspace = true
+windows = { workspace = true, features = ["Media_Core", "Media_SpeechSynthesis"] }
 windows-core.workspace = true
 windows-collections.workspace = true

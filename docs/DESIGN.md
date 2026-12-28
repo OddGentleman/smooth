@@ -275,7 +275,6 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
 | `claude.json` | the last plan limits Claude Code reported |
-| `gemini.key` | the key for Gemini, encrypted by Windows for this user (DPAPI) |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
 Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.
@@ -291,22 +290,8 @@ Every file is written next to the old one and then swapped in, so a power cut le
 - `SMOOTH_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `SMOOTH_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
 - `cargo run -p smooth-platform --example probe -- <part>` prints what the platform layer sees.
 
-## The chat with Gemini
-
-`core/gemini.rs` knows the requests, the stream of answers, the little Markdown that is drawn, and when somebody has finished
-speaking. `shell/chat.rs` does the work, `views/gemini.rs` draws it. Every piece of work has a number, and only the newest counts: what
-was stopped finds out at its next look and ends, and what it still sends is ignored.
-
-Speech is recorded only after a click or Ctrl+M, until there is a pause. The recording is sent to be written down, and the words then go
-the same way as typed ones. It is never written to the disk, and neither is the conversation. Closing the chat ends the recording and
-the reading, but an answer on its way may still arrive.
-
-Win+C stays with Windows until there is a key or the island is on the bar.
-
 ## Left out on purpose
 
-- An assistant that does things to the computer. The chat with Gemini only answers: it cannot see the screen, open files or run
-  anything, and gets nothing but what is written or said in it.
-- Google Search in the answers: its terms ask for a widget made of HTML, and there is no browser engine here to show it.
+- An assistant to chat with: not before 1.0. It needs keys, a renderer for answers, and a good reason to be in a shell.
 - Updates that install themselves: a shell should not restart in the middle of something.
 - Replacing Win+Tab and virtual desktops: Windows has no public interface for them.

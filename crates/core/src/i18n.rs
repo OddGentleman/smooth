@@ -292,10 +292,16 @@ pub fn decimal_comma() -> bool {
 }
 
 pub fn tr(en: &'static str) -> &'static str {
+    if let Some(t) = crate::gemini_texts::text(language_code(), en) {
+        return t;
+    }
     current().texts().one.get(en).copied().unwrap_or(en)
 }
 /// Whether every language other than English has this text.
 pub fn known(en: &str) -> bool {
+    if crate::gemini_texts::known(en) {
+        return true;
+    }
     LOCALES.iter().skip(1).all(|l| l.texts().one.contains_key(en))
 }
 

@@ -67,10 +67,10 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
-    /// Colour under the pointer while picking; `true` when it was clicked.
-    Picked(Option<(Color, i32, i32, bool)>),
     /// From the assistant, and which piece of work it belongs to.
     Gemini(u64, crate::chat::News),
+    /// Colour under the pointer while picking; `true` when it was clicked.
+    Picked(Option<(Color, i32, i32, bool)>),
 }
 
 /// A way back to the interface's thread, which it wakes up.

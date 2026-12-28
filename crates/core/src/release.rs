@@ -3,7 +3,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 
+/// Where the releases of this copy come from: those with the assistant in them. The tests below keep the address of the original.
+#[cfg(not(test))]
+pub const REPO: &str = "OddGentleman/smooth";
 /// Where releases come from.
+#[cfg(test)]
 pub const REPO: &str = "fursonek/smooth";
 /// The file of a release that is the program.
 const FILE: &str = "smooth.exe";

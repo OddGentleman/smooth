@@ -2164,22 +2164,13 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (
-                g.replace_taskbar,
-                g.win_key,
-                g.alt_tab,
-                g.media_keys,
-                g.clips_key && c.feeds.clipboard,
-                c.home.notifications,
-                c.gemini.shortcut && c.bar.order.contains(&Island::Gemini),
-                c.gemini.shortcut,
-                (c.bar.reserve_space, c.bar.hide),
-            )
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
         }
+        self.take_gemini_key(&was);
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
         }

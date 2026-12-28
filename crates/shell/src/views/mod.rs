@@ -32,6 +32,8 @@ pub mod topic {
     pub const AGENDA: u32 = 1 << 11;
     pub const LISTS: u32 = 1 << 12;
     pub const TIMER: u32 = 1 << 13;
+    /// From the other end, so that it does not take the next free one.
+    pub const GEMINI: u32 = 1 << 31;
     pub const SEARCH: u32 = 1 << 14;
     pub const LIMITS: u32 = 1 << 15;
     pub const GITHUB: u32 = 1 << 16;
@@ -43,7 +45,6 @@ pub mod topic {
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
-    pub const GEMINI: u32 = 1 << 25;
     pub const ALL: u32 = u32::MAX;
 }
 

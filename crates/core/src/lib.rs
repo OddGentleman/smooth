@@ -8,6 +8,7 @@ pub mod date;
 pub mod edit;
 pub mod feeds;
 pub mod gemini;
+pub mod gemini_texts;
 pub mod i18n;
 pub mod ics;
 pub mod layout;
