@@ -20,10 +20,10 @@ pub enum Key {
     Notifications,
     Tray,
     Search,
-    /// Win+V: what was copied.
-    Clips,
     /// Win+C, or the key Microsoft made for its own assistant.
     Gemini,
+    /// Win+V: what was copied.
+    Clips,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
     Sound,
     /// Alt+Tab pressed; true goes backwards.
@@ -63,8 +63,6 @@ pub fn since_snip() -> Option<u64> {
 #[derive(Debug)]
 struct Machine {
     win: bool,
-    /// Whether the assistant has its shortcuts.
-    gemini: bool,
     /// By a finger, not by a program.
     by_hand: bool,
     /// Windows itself has seen a Win key held during this press.
@@ -77,6 +75,8 @@ struct Machine {
     kept: bool,
     /// Ctrl, Alt or Shift was held too, as at the beginning of a shortcut. Then letting go of Win does not mean Start.
     with: bool,
+    /// Whether the assistant has its shortcuts.
+    gemini: bool,
     alt: bool,
     shift: bool,
     alt_kept: bool,
