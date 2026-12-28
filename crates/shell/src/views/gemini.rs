@@ -3,6 +3,7 @@ use crate::chat::{Do, Doing, Said};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
+use smooth_core::color::Color;
 use smooth_core::gemini::{Block, Who, KEYS};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
@@ -25,6 +26,18 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let w = W.min(ctx.w - 24.0);
     let h = if st.chat.key { H } else { 2.0 * PAD + 40.0 + 74.0 + sh.measure(tr(SETUP), 13.0, 400, Some(w - 2.0 * PAD)).1.ceil() + 24.0 + LINE + 10.0 + LINE };
     (w, h.min(ctx.h - 90.0))
+}
+
+/// The star on the bar. It glows while it listens and thinks.
+pub fn island(ui: &mut Ui, r: Rect) {
+    let glows = ui.st.chat.glows();
+    ui.out.glow = glows.then(|| ui.p.area());
+    let c = match ui.st.chat.doing {
+        _ if glows => Color::WHITE,
+        Doing::Rest => ui.c.text,
+        _ => ui.c.accent,
+    };
+    ui.p.spark(r.center(19.0, 19.0), c);
 }
 
 const SETUP: &str = "Google gives keys away for free in AI Studio. Yours is stored encrypted, so that only you can use it on this PC.";

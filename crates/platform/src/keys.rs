@@ -22,6 +22,8 @@ pub enum Key {
     Search,
     /// Win+C, or the key Microsoft made for its own assistant.
     Gemini,
+    /// And it was let go.
+    GeminiUp,
     /// Win+V: what was copied.
     Clips,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
@@ -45,6 +47,8 @@ pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static GEMINI: AtomicBool = AtomicBool::new(false);
+/// The key for the assistant is down.
+pub static GEMINI_HELD: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
 /// Set by the shell while the window switcher is open.
@@ -77,6 +81,8 @@ struct Machine {
     with: bool,
     /// Whether the assistant has its shortcuts.
     gemini: bool,
+    /// The key that called it, until it is let go.
+    asked: Option<u16>,
     alt: bool,
     shift: bool,
     alt_kept: bool,
@@ -91,6 +97,7 @@ impl Default for Machine {
         Self {
             win: false,
             gemini: false,
+            asked: None,
             by_hand: false,
             win_async: false,
             win_at: 0,
@@ -187,6 +194,14 @@ impl Machine {
         }
         let was = std::mem::replace(&mut self.down[i], down);
         let mut out = self.decide(vk, down, was, on, now);
+        if out.key == Some(Key::Gemini) {
+            self.asked = Some(vk);
+            GEMINI_HELD.store(true, Relaxed);
+        } else if !down && self.asked == Some(vk) {
+            // Win may have been let go before it.
+            (self.asked, out.key) = (None, Some(Key::GeminiUp));
+            GEMINI_HELD.store(false, Relaxed);
+        }
         if !down {
             out.swallow = std::mem::take(&mut self.eaten[i]);
         } else if !out.swallow {

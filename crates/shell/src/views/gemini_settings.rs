@@ -11,7 +11,7 @@ pub fn island(on: bool) -> Act {
 }
 fn key(l: &mut List) {
     let on = l.ui.st.cfg.gemini.shortcut;
-    l.toggle("Win+C", tr("Opens Gemini, and so does the Copilot key"), on, |c| c.gemini.shortcut ^= true);
+    l.toggle("Win+C", tr("Opens Gemini, and so does the Copilot key. Hold it to talk without opening the chat."), on, |c| c.gemini.shortcut ^= true);
 }
 /// On the page of the shortcuts.
 pub fn shortcuts(l: &mut List) {
@@ -35,6 +35,9 @@ pub fn rows(l: &mut List) {
     key(l);
     l.toggle(tr("Stay open next to other windows"), "", cfg.gemini.stay, |c| c.gemini.stay ^= true);
     l.toggle(tr("Read answers aloud"), tr("When the question was spoken"), cfg.gemini.speak, |c| c.gemini.speak ^= true);
+    if cfg.gemini.speak {
+        l.toggle(tr("Keep the chat closed for spoken answers"), tr("After holding the key to talk. It still opens if something goes wrong."), cfg.gemini.only_heard, |c| c.gemini.only_heard ^= true);
+    }
     l.section(tr("Privacy"));
     l.note(tr(NOTE));
 }

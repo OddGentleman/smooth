@@ -11,8 +11,12 @@ Without a key, *Show this island* on the same page brings it too, and a click on
 | Keys | |
 |---|---|
 | <kbd>Win</kbd>+<kbd>C</kbd> or the Copilot key | open the chat, or close it. Stays with Windows until there is a key or the island is on the bar |
+| the same, held for half a second | talk without opening the chat. The star glows blue while it listens and thinks; the chat opens with the answer and leaves the keyboard where it is. Held again, it stops listening and sends. If the star is not on the bar, the chat opens at once |
 | <kbd>Ctrl</kbd>+<kbd>M</kbd> | talk; it ends when you pause |
 | <kbd>Esc</kbd> | stop what it is doing, then close |
+
+With *Keep the chat closed for spoken answers* a question asked by holding the key is only answered aloud. The chat still opens when there is
+no voice to read with, or when something goes wrong.
 
 The conversation, your voice while you talk to it, the time and your language go to Google. With a free key Google may use them to improve
 its products. The key is in `%LOCALAPPDATA%\Smooth\gemini.key`, encrypted by Windows for your user. The conversation is never written to the disk.

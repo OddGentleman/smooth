@@ -268,8 +268,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        // It lights up while it works.
-        Island::Gemini => return f.add(H, |ui, r| ui.p.spark(r.center(19.0, 19.0), if st.chat.doing == crate::chat::Doing::Rest { c.text } else { c.accent })),
+        Island::Gemini => return f.add(H, super::gemini::island),
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),

@@ -59,6 +59,8 @@ pub enum Tick {
     Reveal,
     /// Is the window on the pointer still wanted there?
     Haul,
+    /// The key for the assistant has been down long enough to talk.
+    Gemini,
     /// Icons of what is being started hop again.
     Hop,
     Switcher,
@@ -227,7 +229,7 @@ pub struct App {
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
     /// The chat that was open before the window switcher.
-    resume: Option<Panel>,
+    pub resume: Option<Panel>,
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
@@ -627,6 +629,7 @@ impl App {
                     self.look_around();
                 }
             }
+            Tick::Gemini => self.gemini_held(),
             Tick::Hop => self.hop(),
             Tick::Switcher => self.open_switcher(),
             Tick::Apps => {
@@ -1502,7 +1505,7 @@ impl App {
         }
         self.covered = covered;
         // The settings stay open next to other windows, but not on top of a video.
-        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_) | What::Gemini) && wins::fullscreen(front) == Some(p.monitor)) {
+        if self.shown.panel.as_ref().is_some_and(|p| (matches!(p.what, What::Settings(_)) || p.what == What::Gemini && !self.st.chat.by_itself) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
         }
         self.aside();
@@ -1531,7 +1534,7 @@ impl App {
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
-                used: panel == Some(false) && !shot || panel.is_none() && menu,
+                used: panel == Some(false) && !shot || panel.is_none() && menu || self.st.chat.unseen == Some(id),
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(full),
             });
@@ -1725,6 +1728,7 @@ impl App {
             }
             What::Clips => self.open_clips(),
             What::Gemini => {
+                self.st.chat.unseen = None;
                 self.st.chat.key = crate::chat::key_file().is_file();
                 self.set_field(Some(if self.st.chat.key { Field::Gemini } else { Field::GeminiKey }));
             }

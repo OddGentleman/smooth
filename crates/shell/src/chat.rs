@@ -1,6 +1,7 @@
 //! The conversation with Gemini. The assistant only ever gets what is written or said here.
-use crate::app::{file, App};
+use crate::app::{file, App, Tick};
 use crate::jobs::{Link, Msg};
+use crate::overlay::{grows_from, Panel, Slot};
 use crate::state::*;
 use crate::views::topic;
 use smooth_core::config::{Config, Island};
@@ -10,9 +11,12 @@ use smooth_core::gemini::{self, Block, Ear, Heard, Stream, Trouble, Who};
 use smooth_core::i18n::{self, tr};
 use smooth_platform::util::thread;
 use smooth_platform::voice::{self, Deaf};
-use smooth_platform::{secret, web, wins};
+use smooth_platform::{keys, secret, web, wins};
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::sync::atomic::{
+    AtomicU64,
+    Ordering::{Relaxed, SeqCst},
+};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -25,6 +29,8 @@ impl Field {
 
 /// How many messages are kept. Older ones are of no use to anybody, and measuring them takes time.
 const MOST: usize = 200;
+/// How long its key has to be down before it is about talking, in milliseconds.
+pub const HOLD: u64 = 500;
 
 /// One message.
 pub struct Said {
@@ -75,11 +81,20 @@ pub struct Chat {
     pub key: bool,
     /// The question was spoken, so the answer is too.
     aloud: bool,
+    /// Asked without the chat open: on which screen it opens with the answer.
+    pub unseen: Option<isize>,
+    /// It has opened with an answer, and nobody has touched it yet.
+    pub by_itself: bool,
 }
 impl Chat {
     /// Another language or typeface: everything has another size.
     pub fn measure_again(&self) {
         self.said.iter().for_each(|s| drop(s.high.take()));
+    }
+    /// From the first sound until there is an answer.
+    pub fn glows(&self) -> bool {
+        // One that is only heard is there once it is read.
+        matches!(self.doing, Doing::Listening(_) | Doing::Hearing | Doing::Thinking) || self.doing == Doing::Answering && self.unseen.is_some()
     }
     fn push(&mut self, s: Said) {
         self.said.push(s);
@@ -151,6 +166,8 @@ pub enum News {
     Wrong(Wrong),
     /// Read to the end.
     Quiet,
+    /// There is no voice to read it.
+    Mute,
 }
 
 /// Only the newest piece of work counts; the others find out by looking at this.
@@ -259,15 +276,18 @@ fn read(link: &Link, text: String) {
     let (link, turn, language) = (link.clone(), begin(), i18n::tag());
     thread("voice", move || {
         // Without a voice the answer is still there to be read.
-        let _ = voice::say(&text, language, || current(turn));
-        link.send(Msg::Gemini(turn, News::Quiet));
+        let said = voice::say(&text, language, || current(turn));
+        link.send(Msg::Gemini(turn, if said.is_ok() { News::Quiet } else { News::Mute }));
     });
 }
 
 impl App {
     /// The chat stays where it is when something else is used.
     pub fn stays(&self) -> bool {
-        self.panel() == Some(&What::Gemini) && self.st.cfg.gemini.stay && !self.soft
+        self.panel() == Some(&What::Gemini) && (self.st.cfg.gemini.stay || self.st.chat.by_itself) && !self.soft
+    }
+    pub fn stays_at(&self, slot: Slot) -> bool {
+        self.stays() && (slot == Slot::Pop || matches!(slot, Slot::Bar(i) if grows_from(&self.st, &What::Gemini) == Some(i)))
     }
     /// Another window is about to come forward: what is open goes, except for a chat that may stay.
     pub fn make_way(&mut self) {
@@ -332,10 +352,14 @@ impl App {
         if self.st.chat.doing != Doing::Rest {
             hush();
             self.doing(Doing::Rest);
+            if self.st.chat.unseen.take().is_some() {
+                self.aside();
+            }
         }
     }
     /// Nobody is listened to, or spoken to, by something that is not there. An answer may still arrive.
     pub fn stop_voice(&mut self) {
+        self.st.chat.by_itself = false;
         if matches!(self.st.chat.doing, Doing::Listening(_) | Doing::Hearing | Doing::Speaking) {
             self.stop_chat();
         }
@@ -416,6 +440,9 @@ impl App {
                 }
                 self.st.chat.doing = Doing::Answering;
                 self.dirty |= topic::GEMINI;
+                if !self.only_heard() {
+                    self.show_answer();
+                }
             }
             News::Done(end) => {
                 let answered = self.st.chat.doing == Doing::Answering;
@@ -428,9 +455,13 @@ impl App {
                     Some(w) => crate::uia::announce(self, &w.text()),
                     None => crate::uia::announce(self, &text),
                 }
+                let fine = self.st.chat.trouble.is_none() && !text.trim().is_empty();
+                if !(fine && self.only_heard()) {
+                    self.show_answer();
+                }
                 // To an empty room there is nothing to say.
-                let open = self.panel() == Some(&What::Gemini);
-                if open && self.st.chat.aloud && self.st.chat.trouble.is_none() && !text.trim().is_empty() {
+                let there = self.panel() == Some(&What::Gemini) || self.st.chat.unseen.is_some();
+                if there && self.st.chat.aloud && fine {
                     self.st.chat.doing = Doing::Speaking;
                     read(&self.link, text);
                 }
@@ -438,12 +469,27 @@ impl App {
             News::Wrong(w) => {
                 crate::uia::announce(self, &w.text());
                 self.st.chat.unanswered = false;
-                self.st.chat.trouble = Some(w);
                 self.doing(Doing::Rest);
+                if w == Wrong::Silence && self.st.chat.unseen.take().is_some() {
+                    // Not worth a window.
+                    self.say("Gemini", &w.text());
+                    self.aside();
+                    return;
+                }
+                self.st.chat.trouble = Some(w);
+                self.show_answer();
             }
             News::Quiet => {
                 self.st.chat.doing = Doing::Rest;
                 self.dirty |= topic::GEMINI;
+                if self.st.chat.unseen.take().is_some() {
+                    self.aside();
+                }
+            }
+            News::Mute => {
+                self.st.chat.doing = Doing::Rest;
+                self.dirty |= topic::GEMINI;
+                self.show_answer();
             }
         }
     }
@@ -476,6 +522,54 @@ impl App {
         if wanted(was) != wanted(&self.st.cfg) {
             self.take_keys();
         }
+    }
+    pub fn gemini_key_up(&mut self) {
+        // Otherwise it was held, and that has been dealt with.
+        if self.waiting(Tick::Gemini) {
+            self.cancel(Tick::Gemini);
+            self.gemini_key();
+        }
+    }
+    /// The shortcut was held: listen, and leave everything else as it is until there is an answer.
+    pub fn gemini_held(&mut self) {
+        if !keys::GEMINI_HELD.load(Relaxed) {
+            // It was short; we were busy.
+            return self.gemini_key();
+        }
+        let here = self.here();
+        let open = self.panel() == Some(&What::Gemini);
+        // Nobody is recorded without seeing it.
+        let star = self.screen(here).is_some_and(|s| s.island(Island::Gemini).is_some());
+        if open || !star || !self.st.chat.key || self.st.chat.doing == Doing::Answering {
+            if !open {
+                self.open(What::Gemini, Some(here), None);
+            }
+            return self.chat(Do::Talk);
+        }
+        self.chat(Do::Talk);
+        self.st.chat.unseen = Some(here);
+        self.aside();
+    }
+    /// Whether the voice is enough for the answer that is coming.
+    fn only_heard(&self) -> bool {
+        self.st.chat.unseen.is_some() && self.st.chat.aloud && self.st.cfg.gemini.only_heard
+    }
+    /// The answer to a question asked without the chat: open it, but leave the keyboard to whoever has it.
+    fn show_answer(&mut self) {
+        let Some(monitor) = self.st.chat.unseen.take() else { return };
+        let monitor = if self.screen(monitor).is_some() { monitor } else { self.here() };
+        if self.panel() == Some(&What::Switcher) {
+            // After that.
+            let from = self.screen(monitor).and_then(|s| s.island(Island::Gemini)).unwrap_or_default();
+            self.resume = Some(Panel { what: What::Gemini, monitor, from });
+        } else {
+            let hands_off = std::mem::replace(&mut self.run.hands_off, true);
+            self.open(What::Gemini, Some(monitor), None);
+            self.run.hands_off = hands_off;
+            self.set_field(None);
+        }
+        self.st.chat.by_itself = true;
+        self.aside();
     }
     /// The shortcut: open it, bring the keyboard to it, or close it.
     pub fn gemini_key(&mut self) {
@@ -528,6 +622,13 @@ mod tests {
         assert!(!c.again());
         (c.trouble, c.unanswered) = (Some(Wrong::Answer(Trouble::Busy)), true);
         assert!(c.again());
+    }
+    #[test]
+    fn it_glows_until_there_is_an_answer() {
+        let glows = |doing| Chat { doing, ..Default::default() }.glows();
+        assert!([Doing::Listening(false), Doing::Listening(true), Doing::Hearing, Doing::Thinking].into_iter().all(glows));
+        assert!(![Doing::Rest, Doing::Answering, Doing::Speaking].into_iter().any(glows));
+        assert!(Chat { doing: Doing::Answering, unseen: Some(1), ..Default::default() }.glows(), "nothing to see of it yet");
     }
     #[test]
     fn only_answers_are_read_as_markdown() {

@@ -247,6 +247,7 @@ pub struct Page {
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
+    glow: Option<crate::glow::Glow>,
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
@@ -276,6 +277,7 @@ impl Page {
             ring: None,
             focus: None,
             caret: None,
+            glow: None,
             wave: None,
             marquee: None,
             sprites: HashMap::new(),
@@ -321,6 +323,7 @@ impl Page {
             out = ui.out;
         })?;
         self.out = out;
+        crate::glow::show(&mut self.glow, cx, &self.root, self.out.glow)?;
         self.parts(cx)?;
         self.sprites(cx)?;
         match self.out.body {

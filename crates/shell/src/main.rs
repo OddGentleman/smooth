@@ -4,6 +4,7 @@ mod app;
 mod chat;
 mod clips;
 mod drop;
+mod glow;
 mod guard;
 mod icons;
 mod input;

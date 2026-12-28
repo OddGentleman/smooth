@@ -359,7 +359,7 @@ impl App {
             if self.is_island(n, slot) && button == Button::Right {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
             } else {
-                if slot == Slot::Pop && self.stays() && wins::foreground() != h {
+                if self.stays_at(slot) && wins::foreground() != h {
                     self.keep_open(h);
                 }
                 self.set_field(self.home_field());
@@ -376,7 +376,7 @@ impl App {
             self.keep_open(h);
         }
         // Back from another window to one of ours that stayed open.
-        if (slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) || slot == Slot::Pop && self.stays()) && wins::foreground() != h {
+        if (slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) || self.stays_at(slot)) && wins::foreground() != h {
             self.keep_open(h);
         }
         win::capture(Some(h));
@@ -1073,7 +1073,8 @@ impl App {
                     self.act(if new { Act::NewWindow(id) } else { Act::App(id) }, at);
                 }
             }
-            Key::Gemini => self.gemini_key(),
+            Key::Gemini => self.later(Tick::Gemini, crate::chat::HOLD),
+            Key::GeminiUp => self.gemini_key_up(),
             Key::VolumeUp => self.volume(2),
             Key::VolumeDown => self.volume(-2),
             Key::Mute => {
@@ -1223,6 +1224,7 @@ impl App {
     /// Put a panel that opened by itself under the user's control.
     pub fn keep_open(&mut self, h: isize) {
         self.soft = false;
+        self.st.chat.by_itself = false;
         self.cancel(Tick::Unhover);
         if !self.run.hands_off {
             let front = wins::foreground();

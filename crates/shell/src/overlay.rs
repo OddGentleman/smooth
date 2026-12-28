@@ -48,6 +48,9 @@ pub struct Cargo {
 pub fn grows_from(st: &State, w: &What) -> Option<Island> {
     if st.cfg.bar.floating_panels {
         None
+    } else if *w == What::Gemini && !st.cfg.bar.order.contains(&Island::Gemini) {
+        // Without an island of its own it borrows one.
+        Some(Island::Pill)
     } else {
         panel_owner(w)
     }
@@ -57,6 +60,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
         What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Gemini => Some(Island::Gemini),
         What::Quick(_) => Some(Island::Status),
         _ => None,
     }
@@ -996,7 +1000,10 @@ mod tests {
             }
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
             assert_eq!(grows_from(&st, &What::Widget(Island::Github)), None);
-            assert_eq!(grows_from(&st, &What::Gemini), None);
+            for shown in [false, true] {
+                st.cfg.bar.show_gemini(shown);
+                assert_eq!(grows_from(&st, &What::Gemini), (!floating).then_some(if shown { Island::Gemini } else { Island::Pill }));
+            }
         }
     }
     #[test]

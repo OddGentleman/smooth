@@ -12,12 +12,14 @@ pub struct Gemini {
     pub model: String,
     /// Read the answer aloud when the question was spoken.
     pub speak: bool,
+    /// An answer that is read aloud to a question asked without the chat does not open it.
+    pub only_heard: bool,
     /// It stays open next to other windows.
     pub stay: bool,
 }
 impl Default for Gemini {
     fn default() -> Self {
-        Self { shortcut: true, model: String::new(), speak: true, stay: true }
+        Self { shortcut: true, model: String::new(), speak: true, only_heard: false, stay: true }
     }
 }
 
@@ -44,6 +46,7 @@ mod tests {
         c.bar.show_gemini(true);
         assert_eq!(c.bar.order, [Island::Status, Island::Gemini, Island::Pill, Island::Apps]);
         c.gemini.stay = false;
+        c.gemini.only_heard = true;
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         // Wherever it was dragged to is where it stays.
         c.bar.order.swap(1, 3);

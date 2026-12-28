@@ -32,7 +32,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
-        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
+        let Some(out) = items.iter().filter(|i| !i.kind.fixed() && grown.is_none_or(|g| g.0 != i.kind)).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
@@ -145,6 +145,20 @@ mod tests {
         assert!(width > 42.0 && width <= ctx.w * 0.2);
     }
 
+    #[test]
+    fn the_chat_opens_as_high_as_quick_settings() {
+        let sh = shared();
+        let size = (450.0, 620.0);
+        // On the narrow one its island had gone before it was called.
+        for (w, edge) in [(1920.0, Edge::Top), (1920.0, Edge::Bottom), (900.0, Edge::Top)] {
+            let (mut ctx, mut st) = screen(w, 1080.0);
+            st.cfg.bar.edge = edge;
+            st.cfg.bar.show_gemini(true);
+            let mut place = |i| islands(&st, &sh, &mut ctx, Some((i, size))).into_iter().find(|p| p.0 == i).unwrap().1;
+            let (chat, quick) = (place(Island::Gemini), place(Island::Status));
+            assert_eq!((chat.y, chat.h), (quick.y, quick.h));
+        }
+    }
     #[test]
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();
