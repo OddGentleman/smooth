@@ -359,6 +359,9 @@ impl App {
             if self.is_island(n, slot) && button == Button::Right {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
             } else {
+                if slot == Slot::Pop && self.stays() && wins::foreground() != h {
+                    self.keep_open(h);
+                }
                 self.set_field(self.home_field());
             }
             return;
@@ -373,7 +376,7 @@ impl App {
             self.keep_open(h);
         }
         // Back from another window to one of ours that stayed open.
-        if slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) && wins::foreground() != h {
+        if (slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) || slot == Slot::Pop && self.stays()) && wins::foreground() != h {
             self.keep_open(h);
         }
         win::capture(Some(h));
@@ -647,6 +650,7 @@ impl App {
         match self.panel()? {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Gemini => Some(if self.st.chat.key { Field::Gemini } else { Field::GeminiKey }),
             _ => None,
         }
     }
@@ -684,7 +688,7 @@ impl App {
         let Some((left, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(f).map(|(r, q)| (r.x + s.rect.x, q))) else { return };
         let sh = self.gfx.shared.clone();
         let Some(t) = self.st.drafts.get_mut(&f) else { return };
-        let shown = if f == Field::WifiPassword { "•".repeat(t.len()) } else { t.text.clone() };
+        let shown = if f.secret() { "•".repeat(t.len()) } else { t.text.clone() };
         t.place(sh.char_at(&shown, size, 400, x - left), select);
         self.dirty |= topic::EDIT;
     }
@@ -704,7 +708,7 @@ impl App {
             VK_C | VK_X | VK_INSERT if ctrl => {
                 let s = t.selected();
                 // A password is never copied out.
-                if !s.is_empty() && f != Field::WifiPassword {
+                if !s.is_empty() && !f.secret() {
                     clipboard::write(host, &clipboard::Clip::Text(s));
                     if k == VK_X {
                         t.insert("");
@@ -799,6 +803,7 @@ impl App {
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
+            _ if self.chat_key(k, ctrl) => return,
             VK_ESCAPE => {
                 match self.st.field {
                     Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
@@ -1044,6 +1049,7 @@ impl App {
             Key::Win => toggle(self, What::Start, true),
             Key::Search => toggle(self, What::Start, false),
             Key::Clips => toggle(self, What::Clips, false),
+            Key::Gemini => self.gemini_key(),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
             Key::Notifications => {
@@ -1215,7 +1221,7 @@ impl App {
     }
 
     /// Put a panel that opened by itself under the user's control.
-    fn keep_open(&mut self, h: isize) {
+    pub fn keep_open(&mut self, h: isize) {
         self.soft = false;
         self.cancel(Tick::Unhover);
         if !self.run.hands_off {

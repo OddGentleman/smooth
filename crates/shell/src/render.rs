@@ -146,6 +146,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.update = new_version(true);
             What::Home
         }
+        "gemini" | "gemini-empty" | "gemini-setup" | "gemini-listening" | "gemini-trouble" => {
+            crate::chat::example(st, name);
+            st.field = Some(if st.chat.key { Field::Gemini } else { Field::GeminiKey });
+            What::Gemini
+        }
+        "bar-gemini" => {
+            st.cfg.bar.show_gemini(true);
+            return Some(vec![]);
+        }
         "switcher" => What::Switcher,
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {

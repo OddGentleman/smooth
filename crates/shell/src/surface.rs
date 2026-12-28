@@ -327,6 +327,8 @@ impl Page {
             Some((area, total)) => {
                 if swap || self.body.as_ref().is_none_or(|b| b.area != area || b.total != total) {
                     let was = self.body.take();
+                    // Whoever has scrolled up to read is left alone.
+                    let low = self.out.stick && was.as_ref().is_none_or(|b| b.scroll >= b.limit() - 3.0);
                     let mut b = Body::new(cx, &self.root, area, total)?;
                     if swap {
                         b.scroll = 0.0;
@@ -336,7 +338,10 @@ impl Page {
                         }
                     } else if let Some(old) = was {
                         self.drop_part(&old.clip);
-                        b.scroll = old.scroll.clamp(0.0, b.limit());
+                        b.scroll = if low { b.limit() } else { old.scroll.clamp(0.0, b.limit()) };
+                        glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
+                    } else if low {
+                        b.scroll = b.limit();
                         glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
                     }
                     // It must be in its place before it is seen for the first time.
@@ -741,8 +746,12 @@ impl Page {
         }
     }
 
-    /// Bring what is selected in the scrolled part into view.
+    /// Bring what is selected in the scrolled part into view, or its end if that is where it grows.
     pub fn reveal(&mut self, cx: &Cx, w: &What) -> Result<()> {
+        if let Some(b) = self.body.as_mut().filter(|_| self.out.stick) {
+            let end = b.limit();
+            return b.go(cx, w, end, cx.motion.follow().map(|s| Spring::new(s.omega, 1.0)));
+        }
         match self.body.as_mut().and_then(|b| Some((b.out.ring?.0, b))) {
             Some((r, b)) => b.show(cx, w, r),
             None => Ok(()),

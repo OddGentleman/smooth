@@ -125,7 +125,7 @@ impl App {
                 }
             }
             Act::Window(h) => {
-                self.close(false);
+                self.make_way();
                 wins::activate(h);
             }
             Act::ShowDesktop => self.show_desktop(),
@@ -406,6 +406,7 @@ impl App {
                     crate::update::fetch(&self.link, r, self.run.trial);
                 }
             }
+            Act::Gemini(d) => self.chat(d),
             Act::ColorPicker => {
                 self.close(false);
                 crate::pick::colour(&self.link);
@@ -439,18 +440,18 @@ impl App {
         };
         match front.filter(|_| !away) {
             Some(i) if w.len() == 1 => {
-                self.close(false);
+                self.make_way();
                 self.poke(id, Poke::Dip);
                 wins::minimize(w[i]);
             }
             Some(_) => {
-                self.close(false);
+                self.make_way();
                 self.poke(id, Poke::Hop(STEP));
                 // The one at the very back comes next, so clicking again goes through all of them.
                 wins::activate(*w.last().unwrap());
             }
             None => {
-                self.close(false);
+                self.make_way();
                 self.poke(id, Poke::Hop(STEP));
                 wins::activate(first);
             }
@@ -463,13 +464,13 @@ impl App {
         let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {
             return self.launch(id.to_string(), false);
         };
-        self.close(false);
+        self.make_way();
         self.poke(id, Poke::Hop(STEP));
         wins::activate(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
-        self.close(false);
+        self.make_way();
         self.starts(&id);
         util::thread("launch", move || {
             apps::launch(&id, admin);
@@ -607,7 +608,9 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Gemini => self.write_to_gemini(&text),
+            Field::GeminiKey => self.save_key(&text),
+            Field::Name | Field::Font | Field::Github | Field::GeminiModel => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -617,6 +620,8 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::GeminiModel => self.set(|c| c.gemini.model = t),
+            Field::GeminiKey if smooth_core::gemini::key(&t).is_some() => self.save_key(&t),
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

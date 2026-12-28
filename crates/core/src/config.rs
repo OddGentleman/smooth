@@ -105,6 +105,7 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    Gemini,
 }
 
 impl Island {
@@ -122,6 +123,7 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::Gemini,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -142,6 +144,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub gemini: Gemini,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -218,6 +221,18 @@ impl Bar {
                 let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
                 self.order.insert(at, Island::Tray);
             }
+        }
+    }
+}
+
+impl Bar {
+    /// Put the assistant on the bar, left of the pill, or take it off.
+    pub fn show_gemini(&mut self, on: bool) {
+        if !on {
+            self.order.retain(|i| *i != Island::Gemini);
+        } else if !self.order.contains(&Island::Gemini) {
+            let at = self.order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
+            self.order.insert(at, Island::Gemini);
         }
     }
 }
@@ -300,6 +315,20 @@ pub struct Ai {
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
+}
+
+/// The assistant. Its key is not in here: this file is one people show to others.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gemini {
+    /// Win+C, or the Copilot key, opens it.
+    pub shortcut: bool,
+    /// Empty for the one in `gemini::MODEL`.
+    pub model: String,
+    /// Read the answer aloud when the question was spoken.
+    pub speak: bool,
+    /// It stays open next to other windows.
+    pub stay: bool,
 }
 
 impl Default for General {
@@ -395,6 +424,11 @@ impl Default for Ai {
         Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
+impl Default for Gemini {
+    fn default() -> Self {
+        Self { shortcut: true, model: String::new(), speak: true, stay: true }
+    }
+}
 impl Ai {
     /// What to show for a limit of which this share, 0–1, is used.
     pub fn shown(&self, used: f32) -> f32 {
@@ -435,6 +469,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            gemini: section(&t, "gemini"),
         };
         c.repair();
         c
@@ -519,6 +554,22 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn the_assistant_stands_left_of_the_pill() {
+        let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
+        assert!(!c.bar.order.contains(&Island::Gemini), "nobody gets it unasked");
+        c.bar.show_gemini(true);
+        c.bar.show_gemini(true);
+        assert_eq!(c.bar.order, [Island::Status, Island::Gemini, Island::Pill, Island::Apps]);
+        c.gemini.stay = false;
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        // Wherever it was dragged to is where it stays.
+        c.bar.order.swap(1, 3);
+        c.bar.show_gemini(true);
+        assert_eq!(c.bar.order.last(), Some(&Island::Gemini));
+        c.bar.show_gemini(false);
+        assert!(!c.bar.order.contains(&Island::Gemini));
     }
     #[test]
     fn languages_round_trip() {

@@ -14,6 +14,8 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows_numerics::{Matrix3x2, Vector2};
 
 const ICONS: &str = "Segoe Fluent Icons";
+/// Comes with Windows 11.
+const CODE: &str = "Cascadia Mono";
 const ICONS_FALLBACK: &str = "Segoe MDL2 Assets";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -34,7 +36,16 @@ pub struct TextStyle {
     pub wrap: bool,
 }
 
-type Key = (u32, u16, Align, bool, bool);
+/// Whose letters.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Face {
+    Text,
+    Icon,
+    /// All as wide as each other, for code.
+    Code,
+}
+
+type Key = (u32, u16, Align, bool, Face);
 
 /// Fonts; the same for every device.
 pub struct Shared {
@@ -99,14 +110,17 @@ impl Shared {
             self.dwrite.GetSystemFontCollection(&mut c, false).is_ok() && c.is_some_and(|c: IDWriteFontCollection| c.FindFamilyName(&HSTRING::from(name), &mut i, &mut ok).is_ok()) && ok.as_bool()
         }
     }
-    fn format(&self, size: f32, weight: u16, align: Align, wrap: bool, icon: bool) -> Result<IDWriteTextFormat> {
-        let key = ((size * 100.0) as u32, weight, align, wrap, icon);
+    fn format(&self, size: f32, weight: u16, align: Align, wrap: bool, face: Face) -> Result<IDWriteTextFormat> {
+        let key = ((size * 100.0) as u32, weight, align, wrap, face);
         if let Some(f) = self.formats.borrow().get(&key) {
             return Ok(f.clone());
         }
         unsafe {
             let fam = self.family.borrow();
-            let name = if icon {
+            let icon = face == Face::Icon;
+            let name = if face == Face::Code {
+                HSTRING::from(if self.has_family(CODE) { CODE } else { "Consolas" })
+            } else if icon {
                 HSTRING::from(if self.has_family(ICONS) { ICONS } else { ICONS_FALLBACK })
             } else if size >= 18.0 {
                 fam.1.clone()
@@ -131,7 +145,7 @@ impl Shared {
     }
     fn layout(&self, text: &str, size: f32, weight: u16, wrap: Option<f32>) -> Result<IDWriteTextLayout> {
         unsafe {
-            let f = self.format(size, weight, Align::Left, wrap.is_some(), false)?;
+            let f = self.format(size, weight, Align::Left, wrap.is_some(), Face::Text)?;
             let l = self.dwrite.CreateTextLayout(&text.encode_utf16().collect::<Vec<_>>(), &f, wrap.unwrap_or(1e5), 1e5)?;
             l.SetTypography(&self.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX })?;
             Ok(l)
@@ -154,6 +168,14 @@ impl Shared {
             w.insert(key, out);
         }
         out
+    }
+    fn code(&self, text: &str, size: f32, w: f32) -> Result<IDWriteTextLayout> {
+        let f = self.format(size, 400, Align::Left, true, Face::Code)?;
+        unsafe { self.dwrite.CreateTextLayout(&text.encode_utf16().collect::<Vec<_>>(), &f, w, 1e5) }
+    }
+    pub fn code_height(&self, text: &str, size: f32, w: f32) -> f32 {
+        let mut m = DWRITE_TEXT_METRICS::default();
+        self.code(text, size, w).and_then(|l| unsafe { l.GetMetrics(&mut m) }).map_or(0.0, |()| m.height)
     }
     /// Which character is at `x`.
     pub fn char_at(&self, text: &str, size: f32, weight: u16, x: f32) -> usize {
@@ -277,6 +299,22 @@ impl<'a> Painter<'a> {
             Some(g)
         }
     }
+    /// A star with four points and hollow sides.
+    pub fn spark(&self, a: Rect, col: Color) {
+        let (x, y, r) = (a.cx(), a.cy(), a.w.min(a.h) / 2.0);
+        // How close to the middle the sides come.
+        let q = r * 0.12;
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(x, y - r), D2D1_FIGURE_BEGIN_FILLED);
+            for (dx, dy, tx, ty) in [(q, -q, r, 0.0), (q, q, 0.0, r), (-q, q, -r, 0.0), (-q, -q, 0.0, -r)] {
+                s.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: v2(x + dx, y + dy), point2: v2(x + tx, y + ty) });
+            }
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
     /// An arc from twelve o'clock, clockwise; `from` and `to` in 0..=1.
     #[allow(clippy::too_many_arguments)]
     pub fn arc(&self, x: f32, y: f32, radius: f32, width: f32, from: f32, to: f32, col: Color) {
@@ -363,7 +401,7 @@ impl<'a> Painter<'a> {
         let Some(b) = self.brush(t.color) else { return };
         unsafe {
             let sh = &self.gfx.shared;
-            let Ok(f) = sh.format(t.size, t.weight, t.align, t.wrap, false) else { return };
+            let Ok(f) = sh.format(t.size, t.weight, t.align, t.wrap, Face::Text) else { return };
             let utf: Vec<u16> = s.encode_utf16().collect();
             let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
             let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
@@ -377,6 +415,16 @@ impl<'a> Painter<'a> {
     pub fn height(&self, s: &str, size: f32, weight: u16, w: f32) -> f32 {
         self.gfx.shared.measure(s, size, weight, Some(w)).1
     }
+    /// Code, broken into lines of this width where it has to be. How high that is.
+    pub fn code_height(&self, s: &str, size: f32, w: f32) -> f32 {
+        self.gfx.shared.code_height(s, size, w)
+    }
+    pub fn code(&self, s: &str, a: Rect, size: f32, col: Color) {
+        let Some(b) = self.brush(col).filter(|_| self.sees(a)) else { return };
+        if let Ok(l) = self.gfx.shared.code(s, size, a.w) {
+            unsafe { self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) };
+        }
+    }
     /// A glyph from the system icon font, centred in `a`.
     pub fn icon(&self, glyph: char, a: Rect, size: f32, col: Color) {
         if !self.sees(a) {
@@ -384,7 +432,7 @@ impl<'a> Painter<'a> {
         }
         let Some(b) = self.brush(col) else { return };
         unsafe {
-            let Ok(f) = self.gfx.shared.format(size, 400, Align::Center, false, true) else { return };
+            let Ok(f) = self.gfx.shared.format(size, 400, Align::Center, false, Face::Icon) else { return };
             let mut buf = [0u16; 2];
             let grow = a.inset(-size, -size);
             self.dc.DrawText(glyph.encode_utf16(&mut buf), &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);

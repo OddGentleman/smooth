@@ -226,6 +226,8 @@ pub struct App {
     pub taking: Option<crate::clips::Taking>,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
+    /// The chat that was open before the window switcher.
+    resume: Option<Panel>,
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
@@ -262,6 +264,7 @@ impl App {
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
+        st.chat.key = crate::chat::key_file().is_file();
         st.autostart = crate::install::autostart();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
@@ -326,6 +329,7 @@ impl App {
             sketch: None,
             taking: None,
             reveal: false,
+            resume: None,
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
@@ -737,13 +741,13 @@ impl App {
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
                 // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) {
+                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) && !self.stays() {
                     self.close(false);
                 } else if !on {
                     if here(&self.shown.menu) {
                         self.close_menu();
                     }
-                    if matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) {
+                    if matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) || self.stays() {
                         // What is typed now goes elsewhere.
                         self.set_field(None);
                     }
@@ -1167,6 +1171,7 @@ impl App {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
             Msg::Picked(p) => self.picked(p),
+            Msg::Gemini(turn, n) => self.gemini(turn, n),
         }
     }
 
@@ -1178,6 +1183,7 @@ impl App {
         smooth_core::i18n::set_language(smooth_core::i18n::resolve(&cfg.general.language, sys.language));
         smooth_core::i18n::set_typed(&util::typed_languages());
         self.gfx.shared.set_locale(smooth_core::i18n::tag());
+        self.st.chat.measure_again();
         let dark = match cfg.look.theme {
             Theme::Dark => true,
             Theme::Light => false,
@@ -1306,7 +1312,7 @@ impl App {
             self.volume_shown();
         }
     }
-    fn take_keys(&self) {
+    pub fn take_keys(&self) {
         let g = &self.st.cfg.general;
         let on = !self.run.trial && !self.game;
         let win_only = !self.run.trial && self.game && g.win_key;
@@ -1319,7 +1325,10 @@ impl App {
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips) {
+        // Without a key or a place on the bar nobody wants it, and Windows keeps the shortcut.
+        let gemini = self.st.cfg.gemini.shortcut && (self.st.chat.key || self.st.cfg.bar.order.contains(&Island::Gemini));
+        keys::GEMINI.store(on && gemini, Relaxed);
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || gemini) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1493,7 +1502,7 @@ impl App {
         }
         self.covered = covered;
         // The settings stay open next to other windows, but not on top of a video.
-        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
+        if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_) | What::Gemini) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
         }
         self.aside();
@@ -1628,6 +1637,7 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
+            What::Gemini => Island::Gemini,
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
@@ -1650,6 +1660,15 @@ impl App {
             }
         }
         let fresh = self.panel() != Some(&what);
+        // Looking for a window is no reason for the chat to go.
+        self.resume = match &what {
+            What::Switcher if self.stays() => self.shown.panel.clone(),
+            What::Switcher => self.resume.take(),
+            _ => None,
+        };
+        if what != What::Gemini && self.panel() == Some(&What::Gemini) && self.resume.is_none() {
+            self.stop_voice();
+        }
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.passing = None;
@@ -1705,6 +1724,10 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Gemini => {
+                self.st.chat.key = crate::chat::key_file().is_file();
+                self.set_field(Some(if self.st.chat.key { Field::Gemini } else { Field::GeminiKey }));
+            }
             What::Home => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
@@ -1736,9 +1759,10 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::GeminiModel, &c.gemini.model)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
+                self.st.chat.key = crate::chat::key_file().is_file();
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }
@@ -1775,6 +1799,11 @@ impl App {
             }
         }
         self.before = 0;
+        if p.what == What::Switcher {
+            self.shown.panel = self.resume.take();
+        } else if p.what == What::Gemini {
+            self.stop_voice();
+        }
         if self.game {
             if let Some(screen) = self.screen(p.monitor) {
                 screen.vanish(true);
@@ -1784,6 +1813,7 @@ impl App {
     pub fn forget_password(&mut self) {
         self.st.wifi_ask = None;
         self.st.drafts.remove(&Field::WifiPassword);
+        self.st.drafts.remove(&Field::GeminiKey);
     }
     pub fn close_menu(&mut self) {
         if self.shown.menu.take().is_some() {
@@ -2134,7 +2164,17 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (
+                g.replace_taskbar,
+                g.win_key,
+                g.alt_tab,
+                g.media_keys,
+                g.clips_key && c.feeds.clipboard,
+                c.home.notifications,
+                c.gemini.shortcut && c.bar.order.contains(&Island::Gemini),
+                c.gemini.shortcut,
+                (c.bar.reserve_space, c.bar.hide),
+            )
         };
         if g(&was) != g(&now) {
             self.take_over();
@@ -2217,6 +2257,7 @@ impl App {
     fn leave(&mut self) {
         self.screen_time();
         self.save();
+        crate::chat::hush();
         audio::stop_listening();
         keys::stop();
         tray::stop();

@@ -33,6 +33,8 @@ pub enum What {
     Shot,
     /// A new version, and what is new in it.
     Update,
+    /// The assistant.
+    Gemini,
     Switcher,
     Quick(Quick),
     Widget(Island),
@@ -82,13 +84,14 @@ pub enum Page {
     Search,
     Alerts,
     Keys,
+    Gemini,
     Ai,
     Feeds,
     Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Gemini, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -116,6 +119,16 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// What to ask the assistant.
+    Gemini,
+    GeminiKey,
+    GeminiModel,
+}
+impl Field {
+    /// Shown as dots, and never copied out.
+    pub fn secret(self) -> bool {
+        matches!(self, Field::WifiPassword | Field::GeminiKey)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -229,6 +242,7 @@ pub enum Act {
     /// Ask for a new version now.
     LookForUpdate,
     Update,
+    Gemini(crate::chat::Do),
     ColorPicker,
     Quit,
     RestartExplorer,
@@ -434,6 +448,7 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    pub chat: crate::chat::Chat,
 }
 
 impl State {
@@ -514,6 +529,7 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            chat: Default::default(),
         }
     }
     pub fn today(&self) -> Date {

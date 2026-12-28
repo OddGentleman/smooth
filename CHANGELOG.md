@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Unreleased
+
+### New
+
+- Gemini has a place on the bar, left of the pill, and a chat of its own. Write to it or talk to it, and it reads its answer aloud when
+  you spoke. Win+C or the Copilot key opens it, Ctrl+M starts listening. It needs a key from Google AI Studio, which is stored encrypted
+  on your PC: Settings → Gemini. Until you enter one nothing changes, and nothing is sent.
+
 ## 0.6.0
 
 ### New
