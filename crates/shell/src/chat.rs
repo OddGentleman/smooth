@@ -320,7 +320,7 @@ impl App {
         self.stays() && (slot == Slot::Pop || matches!(slot, Slot::Bar(i) if grows_from(&self.st, &What::Gemini) == Some(i)))
     }
     /// Another window is about to come forward: what is open goes, except for a chat that may stay.
-    pub fn make_way(&mut self) {
+    pub fn close_for_window(&mut self) {
         if self.stays() {
             self.close_menu();
             self.set_field(None);
@@ -423,7 +423,7 @@ impl App {
         if let Some((n, slot)) = self.front() {
             let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
                 let what = s.what.clone();
-                s.page.scroll(cx, &what, by)
+                s.page.nudge(cx, &what, by)
             });
         }
         true
@@ -548,7 +548,7 @@ impl App {
     }
     /// Its shortcut depends on more than one setting.
     pub fn take_gemini_key(&mut self, was: &Config) {
-        let wanted = |c: &Config| (c.gemini.shortcut, c.bar.order.contains(&Island::Gemini));
+        let wanted = |c: &Config| (c.gemini.shortcut, c.bar.zone(Island::Gemini).is_some());
         if wanted(was) != wanted(&self.st.cfg) {
             self.take_keys();
         }

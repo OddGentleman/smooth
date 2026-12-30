@@ -30,7 +30,7 @@ pub fn rows(l: &mut List) {
     }
     l.field(tr("Model"), tr("Empty for the newest fast one"), Field::GeminiModel, gemini::MODEL);
     l.section(tr("Behaviour"));
-    let on = cfg.bar.order.contains(&Island::Gemini);
+    let on = cfg.bar.zone(Island::Gemini).is_some();
     l.switch(tr("Show this island"), "", on, island(on));
     key(l);
     l.toggle(tr("Stay open next to other windows"), "", cfg.gemini.stay, |c| c.gemini.stay ^= true);

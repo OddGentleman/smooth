@@ -27,10 +27,12 @@ impl Bar {
     /// Put the assistant on the bar, left of the pill, or take it off.
     pub fn show_gemini(&mut self, on: bool) {
         if !on {
-            self.order.retain(|i| *i != Island::Gemini);
-        } else if !self.order.contains(&Island::Gemini) {
-            let at = self.order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-            self.order.insert(at, Island::Gemini);
+            self.put(Island::Gemini, None);
+        } else if self.zone(Island::Gemini).is_none() {
+            // At the same end of the bar as the pill, or with it in the middle.
+            let zone = self.zone(Island::Pill).unwrap_or_default();
+            let before = self.row(zone).iter().take_while(|i| **i != Island::Pill).last().copied();
+            self.move_to(Island::Gemini, zone, before);
         }
     }
 }
@@ -54,5 +56,16 @@ mod tests {
         assert_eq!(c.bar.order.last(), Some(&Island::Gemini));
         c.bar.show_gemini(false);
         assert!(!c.bar.order.contains(&Island::Gemini));
+        // The bar has ends of its own, and it may stand there.
+        c.bar.put(Island::Gemini, Some(Zone::Right));
+        c.bar.show_gemini(true);
+        assert_eq!(c.bar.islands().filter(|i| *i == Island::Gemini).count(), 1);
+        c.bar.show_gemini(false);
+        assert_eq!(c.bar.zone(Island::Gemini), None);
+        c.bar.arrange(Layout::Windows);
+        c.bar.show_gemini(true);
+        let row = c.bar.row(c.bar.zone(Island::Pill).unwrap());
+        let at = |i| row.iter().position(|x| *x == i).unwrap();
+        assert_eq!(at(Island::Gemini) + 1, at(Island::Pill));
     }
 }
