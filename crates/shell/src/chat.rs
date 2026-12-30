@@ -189,8 +189,38 @@ pub fn key_file() -> std::path::PathBuf {
     file("gemini.key")
 }
 
+/// How long to leave Google alone when it is busy, each time before asking once more.
+const PAUSES: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
+
 /// Ask Google; `news` hears the answer while it is being written.
 fn ask(model: &str, body: &str, turn: u64, mut news: impl FnMut(String)) -> Option<Trouble> {
+    patiently(turn, &PAUSES, || {
+        let mut begun = false;
+        let end = ask_once(model, body, turn, |t| {
+            begun = true;
+            news(t);
+        });
+        (begun, end)
+    })
+}
+/// Asks again when Google was busy, unless the answer had begun or nobody waits for it any more.
+fn patiently(turn: u64, pauses: &[Duration], mut once: impl FnMut() -> (bool, Option<Trouble>)) -> Option<Trouble> {
+    for pause in pauses {
+        let (begun, end) = once();
+        if begun || end != Some(Trouble::Busy) {
+            return end;
+        }
+        let since = Instant::now();
+        while since.elapsed() < *pause && current(turn) {
+            std::thread::sleep(Duration::from_millis(50).min(*pause));
+        }
+        if !current(turn) {
+            return end;
+        }
+    }
+    once().1
+}
+fn ask_once(model: &str, body: &str, turn: u64, mut news: impl FnMut(String)) -> Option<Trouble> {
     let Some(key) = secret::load(&key_file()) else { return Some(Trouble::Key) };
     let mut stream = Stream::default();
     let (mut new, mut told) = (String::new(), None::<Instant>);
@@ -640,8 +670,25 @@ mod tests {
         assert_eq!(s.blocks.len(), 2);
         assert!(s.high.borrow().1.is_empty(), "measured again");
     }
+    // One test, because there is only one turn for all of them.
     #[test]
     fn what_was_stopped_is_not_heard_any_more() {
+        let turn = begin();
+        let asked = |turn, answers: &[(bool, Option<Trouble>)]| {
+            let mut n = 0;
+            let end = patiently(turn, &[Duration::ZERO; 2], || {
+                n += 1;
+                answers[n - 1].clone()
+            });
+            (n, end)
+        };
+        let busy = (false, Some(Trouble::Busy));
+        assert_eq!(asked(turn, &[busy.clone(), (true, None)]), (2, None));
+        assert_eq!(asked(turn, &[busy.clone(), busy.clone(), busy.clone()]), (3, Some(Trouble::Busy)), "not forever");
+        assert_eq!(asked(turn, &[(true, Some(Trouble::Busy))]), (1, Some(Trouble::Busy)), "no answer twice");
+        assert_eq!(asked(turn, &[(false, Some(Trouble::Limit))]), (1, Some(Trouble::Limit)), "asking more does not help");
+        hush();
+        assert_eq!(asked(turn, &[busy]), (1, Some(Trouble::Busy)), "nobody waits for it");
         let turn = begin();
         assert!(current(turn));
         hush();
