@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.1
+
+This version is Smooth 0.6.0 with the chat with Gemini, and changes only that chat.
+
+### Better
+
+- When Windows does not let Smooth use the microphone, the chat with Gemini says so, and a button opens the right page of the Windows
+  settings. Until now it said "The object invoked has disconnected from its clients".
+- When Google is busy, Smooth asks again by itself, up to two times, before it tells you.
+
 ## 0.6.0
 
 ### New
