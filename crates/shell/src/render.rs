@@ -146,7 +146,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.update = new_version(true);
             What::Home
         }
-        "gemini" | "gemini-empty" | "gemini-setup" | "gemini-listening" | "gemini-trouble" => {
+        "gemini" | "gemini-empty" | "gemini-setup" | "gemini-listening" | "gemini-trouble" | "gemini-forbidden" => {
             crate::chat::example(st, name);
             st.field = Some(if st.chat.key { Field::Gemini } else { Field::GeminiKey });
             What::Gemini

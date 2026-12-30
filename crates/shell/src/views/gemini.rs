@@ -1,5 +1,5 @@
 //! The chat with Gemini.
-use crate::chat::{Do, Doing, Said};
+use crate::chat::{Do, Doing, Said, Wrong};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -7,6 +7,7 @@ use smooth_core::color::Color;
 use smooth_core::gemini::{Block, Who, KEYS};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
+use smooth_platform::voice::Deaf;
 
 const W: f32 = 450.0;
 const H: f32 = 620.0;
@@ -39,6 +40,9 @@ pub fn island(ui: &mut Ui, r: Rect) {
     };
     ui.p.spark(r.center(19.0, 19.0), c);
 }
+
+/// Where Windows keeps who may listen.
+const MICROPHONE: &str = "ms-settings:privacy-microphone";
 
 const SETUP: &str = "Google gives keys away for free in AI Studio. Yours is stored encrypted, so that only you can use it on this PC.";
 
@@ -142,7 +146,8 @@ enum Piece<'a> {
     Copy(&'a Said),
     Waiting,
     Trouble(String),
-    Again,
+    /// What can be done about it.
+    Button(&'static str, Act),
 }
 
 /// How far in the text of an item stands.
@@ -208,16 +213,20 @@ fn pieces<'a>(st: &'a State, sh: &Shared, w: f32) -> (Vec<(Piece<'a>, Rect)>, f3
         out.push((Piece::Waiting, rect(0.0, y, w, 22.0)));
         y += 22.0;
     }
-    if let Some(t) = &chat.trouble {
-        let t = t.text();
+    if let Some(wrong) = &chat.trouble {
+        let t = wrong.text();
         y += 12.0;
         let h = sh.measure(&t, 13.0, 400, Some(w)).1.ceil();
         out.push((Piece::Trouble(t), rect(0.0, y, w, h)));
         y += h;
-        if chat.again() {
+        let help = match wrong {
+            Wrong::Ear(Deaf::Forbidden) => Some((tr("Open settings"), Act::Url(MICROPHONE.into()))),
+            _ => chat.again().then(|| (tr("Try again"), Act::Gemini(Do::Again))),
+        };
+        if let Some((label, act)) = help {
             y += 8.0;
-            let bw = sh.measure(tr("Try again"), 13.0, 600, None).0 + 32.0;
-            out.push((Piece::Again, rect(0.0, y, bw, 32.0)));
+            let bw = sh.measure(label, 13.0, 600, None).0 + 32.0;
+            out.push((Piece::Button(label, act), rect(0.0, y, bw, 32.0)));
             y += 32.0;
         }
     }
@@ -259,7 +268,7 @@ pub fn body(ui: &mut Ui) {
                 ui.text(tr("Thinking…"), rect(r.x + 26.0, r.y, r.w - 26.0, r.h), 13.0, 400, c.dim);
             }
             Piece::Trouble(t) => drop(ui.para(&t, r, 13.0, c.bad)),
-            Piece::Again => drop(ui.button(r, None, tr("Try again"), Kind::Normal, Act::Gemini(Do::Again))),
+            Piece::Button(label, act) => drop(ui.button(r, None, label, Kind::Normal, act)),
         }
     }
 }
@@ -271,7 +280,7 @@ mod tests {
     fn the_conversation_fits_and_nothing_lies_on_top_of_another() {
         let sh = smooth_compose::Gfx::fonts().unwrap();
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        for name in ["gemini", "gemini-trouble"] {
+        for name in ["gemini", "gemini-trouble", "gemini-forbidden"] {
             let mut st = State::new(Default::default(), look);
             crate::chat::example(&mut st, name);
             for w in [300.0, 414.0] {
@@ -279,6 +288,8 @@ mod tests {
                 let solid: Vec<_> = v.iter().filter(|p| !matches!(p.0, Piece::Bubble)).map(|p| p.1).collect();
                 assert!(solid.len() > 10);
                 assert!(solid.iter().all(|r| r.right() <= w && r.bottom() <= h));
+                let settings = v.iter().any(|p| matches!(&p.0, Piece::Button(_, Act::Url(u)) if u == MICROPHONE));
+                assert_eq!(settings, name == "gemini-forbidden");
                 assert!(solid.windows(2).all(|r| r[0].bottom() <= r[1].y), "{name} at {w}");
             }
         }

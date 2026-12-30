@@ -131,7 +131,7 @@ impl Wrong {
                 Trouble::Other(e) => e,
             },
             Wrong::Ear(Deaf::None) => tr("No microphone found"),
-            Wrong::Ear(Deaf::Forbidden) => tr("Windows does not let apps use the microphone"),
+            Wrong::Ear(Deaf::Forbidden) => tr("Windows does not let Smooth use the microphone"),
             Wrong::Ear(Deaf::Other(e)) => e,
             Wrong::Silence => tr("I heard nothing"),
         }
@@ -589,7 +589,7 @@ impl App {
 /// Used by the pictures for the docs.
 pub fn example(st: &mut State, name: &str) {
     st.chat.key = name != "gemini-setup";
-    if !matches!(name, "gemini" | "gemini-listening" | "gemini-trouble") {
+    if !matches!(name, "gemini" | "gemini-listening" | "gemini-trouble" | "gemini-forbidden") {
         return;
     }
     st.chat.push(Said::new(Who::User, "How do I see which service listens on port 443?"));
@@ -600,6 +600,7 @@ pub fn example(st: &mut State, name: &str) {
     st.chat.push(Said::new(Who::User, "Thanks! And its log?"));
     match name {
         "gemini-listening" => st.chat.doing = Doing::Listening(true),
+        "gemini-forbidden" => st.chat.trouble = Some(Wrong::Ear(Deaf::Forbidden)),
         "gemini-trouble" => (st.chat.trouble, st.chat.unanswered) = (Some(Wrong::Answer(Trouble::Limit)), true),
         _ => st.chat.doing = Doing::Thinking,
     }

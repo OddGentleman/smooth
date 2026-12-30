@@ -3,7 +3,7 @@ use std::time::Duration;
 use windows::core::*;
 use windows::Media::SpeechSynthesis::SpeechSynthesizer;
 use windows::Storage::Streams::DataReader;
-use windows::Win32::Foundation::{ERROR_NOT_FOUND, E_ACCESSDENIED};
+use windows::Win32::Foundation::{ERROR_NOT_FOUND, E_ACCESSDENIED, RPC_E_DISCONNECTED};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
 
@@ -22,7 +22,8 @@ pub enum Deaf {
 impl From<Error> for Deaf {
     fn from(e: Error) -> Deaf {
         match e.code() {
-            c if c == E_ACCESSDENIED => Deaf::Forbidden,
+            // Windows with a permission for each desktop app says the second to one that has none yet.
+            c if c == E_ACCESSDENIED || c == RPC_E_DISCONNECTED => Deaf::Forbidden,
             c if c == ERROR_NOT_FOUND.to_hresult() || c == AUDCLNT_E_DEVICE_INVALIDATED => Deaf::None,
             _ => Deaf::Other(e.message()),
         }
@@ -105,6 +106,13 @@ fn length(wav: &[u8]) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_missing_permission_is_told_from_a_missing_microphone() {
+        let why = |c: HRESULT| Deaf::from(Error::from(c));
+        assert_eq!([E_ACCESSDENIED, RPC_E_DISCONNECTED].map(why), [Deaf::Forbidden, Deaf::Forbidden]);
+        assert_eq!([ERROR_NOT_FOUND.to_hresult(), AUDCLNT_E_DEVICE_INVALIDATED].map(why), [Deaf::None, Deaf::None]);
+        assert!(matches!(why(AUDCLNT_E_DEVICE_IN_USE), Deaf::Other(_)));
+    }
     #[test]
     fn how_long_it_speaks() {
         let v = smooth_core::gemini::wav(&vec![0; RATE as usize * 2], RATE);
